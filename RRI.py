@@ -4,8 +4,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-st.set_page_config(page_title="時系列データビューア（極値記録列・ペア一覧表）", layout="wide")
-st.title("時系列データビューア（10分おき縦一列・赤：極大値 / 青：極小値）")
+st.set_page_config(page_title="RRIを計算する", layout="wide")
+st.title("極大/極小値をもとにRRIを計算する")
 
 
 def decode_csv(file_bytes: bytes) -> pd.DataFrame:
