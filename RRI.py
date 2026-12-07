@@ -4,8 +4,11 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-st.set_page_config(page_title="RRIを計算する", layout="wide")
-st.title("極大/極小値をもとにRRIを計算する")
+st.set_page_config(page_title="時系列データビューア（極値記録列・ペア一覧表）", layout="wide")
+st.title("時系列データビューア（10分おき縦一列・赤：極大値 / 青：極小値）")
+
+AMP_COL = "振幅（値[2n-1] - 値[2n]）"
+DUR_COL = "時刻幅[秒]（時刻[2n] - 時刻[2n-1]）"
 
 
 def decode_csv(file_bytes: bytes) -> pd.DataFrame:
@@ -133,12 +136,17 @@ def build_pair_table(df: pd.DataFrame) -> pd.DataFrame:
         data["種別(2n)"] = even_df["種別"]
     data["値(2n)"] = even_df["値"]
 
-    data["振幅（値[2n-1] - 値[2n]）"] = odd_df["値"] - even_df["値"]
-    data["時刻幅[秒]（時刻[2n] - 時刻[2n-1]）"] = (
-        (even_df["dt"] - odd_df["dt"]).dt.total_seconds().round(3)
-    )
+    data[AMP_COL] = odd_df["値"] - even_df["値"]
+    data[DUR_COL] = (even_df["dt"] - odd_df["dt"]).dt.total_seconds().round(3)
 
     return pd.DataFrame(data)
+
+
+def style_negative_amplitude(val: object) -> str:
+    """振幅が負のときに赤文字・太字にする（背景色は変更しない）"""
+    if isinstance(val, (int, float)) and not pd.isna(val) and val < 0:
+        return "color: #ff4b4b; font-weight: bold;"
+    return ""
 
 
 def calc_cv(std_val: float, mean_val: float) -> float | None:
@@ -206,15 +214,12 @@ pair_table = build_pair_table(df)
 if pair_table.empty:
     st.warning("ペアを作成できるだけのデータ件数がありません（2件以上必要です）。")
 else:
-    amp_col = "振幅（値[2n-1] - 値[2n]）"
-    dur_col = "時刻幅[秒]（時刻[2n] - 時刻[2n-1]）"
-
-    amp_mean = pair_table[amp_col].mean()
-    amp_std = pair_table[amp_col].std()
+    amp_mean = pair_table[AMP_COL].mean()
+    amp_std = pair_table[AMP_COL].std()
     amp_cv = calc_cv(amp_std, amp_mean)
 
-    dur_mean = pair_table[dur_col].mean()
-    dur_std = pair_table[dur_col].std()
+    dur_mean = pair_table[DUR_COL].mean()
+    dur_std = pair_table[DUR_COL].std()
     dur_cv = calc_cv(dur_std, dur_mean)
 
     rri = calc_rri(amp_cv, dur_cv)
@@ -234,15 +239,27 @@ else:
         f"{rri:.4f}" if rri is not None else "算出不可",
     )
 
+    neg_count = int((pair_table[AMP_COL] < 0).sum())
     if len(df) % 2 == 1:
         st.caption(
             f"全 {len(df)} 件のうち、先頭 {len(pair_table) * 2} 件から {len(pair_table)} ペアを作成しました"
-            "（末尾の奇数1件はペア対象外）。"
+            f"（末尾の奇数1件はペア対象外／振幅マイナスのペア: {neg_count} 件）。"
         )
     else:
-        st.caption(f"全 {len(df)} 件から {len(pair_table)} ペアを作成しました。")
+        st.caption(
+            f"全 {len(df)} 件から {len(pair_table)} ペアを作成しました"
+            f"（振幅マイナスのペア: {neg_count} 件）。"
+        )
 
-    st.dataframe(pair_table, use_container_width=True, hide_index=True)
+    # 20行表示用の高さ（ヘッダー約38px + 20行×35px = 738px）
+    table_height_20_rows = 38 + 20 * 35
+    styled_table = pair_table.style.map(style_negative_amplitude, subset=[AMP_COL])
+    st.dataframe(
+        styled_table,
+        use_container_width=True,
+        hide_index=True,
+        height=table_height_20_rows,
+    )
 
     csv_out = pair_table.to_csv(index=False).encode("utf-8-sig")
     st.download_button(
